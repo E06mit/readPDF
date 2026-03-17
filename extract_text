@@ -1,0 +1,42 @@
+import os
+from pdf2image import convert_from_path
+import pytesseract
+from PIL import Image
+import cv2
+import numpy as np
+
+# --- Configuration ---
+PDF_FILE = "Zhu_Book2_2.pdf"   # change to your PDF filename
+OUTPUT_FILE = "output_zhu_book2_1.txt"
+TESSERACT_PATH = r"C:\Program Files\Tesseract-OCR\tesseract.exe"   # path to your tesseract.exe
+TESSDATA_DIR = r"D:\hon\tesseract\tessdata"                        # path to your tessdata folder
+POPPLER_PATH = r"D:\hon\tesseract\poppler-24.08.0\Library\bin"     # path to poppler binaries
+
+# --- Setup ---
+pytesseract.pytesseract.tesseract_cmd = TESSERACT_PATH
+os.environ['TESSDATA_PREFIX'] = TESSDATA_DIR
+
+# Convert PDF to images (600–800 dpi recommended for Chinese text)
+pages = convert_from_path(PDF_FILE, dpi=600, poppler_path=POPPLER_PATH)
+
+with open(OUTPUT_FILE, "w", encoding="utf-8") as out:
+    for i, page in enumerate(pages, start=1):
+        if i > 5:  # limit pages for testing
+            break
+        print(f"Processing page {i}...")
+
+        # Convert to grayscale
+        gray = page.convert('L')
+        final_pil = gray
+
+        # --- OCR ---
+        # chi_tra = Traditional Chinese (horizontal)
+        # PSM 3 = Fully automatic page segmentation, but no OSD
+        config = "--psm 3 --oem 1"
+        text = pytesseract.image_to_string(final_pil, lang='chi_tra', config=config)
+
+        # Save output
+        out.write(f"\n--- Page {i} ---\n")
+        out.write(text)
+
+print(f"OCR complete! Text saved to {OUTPUT_FILE}")

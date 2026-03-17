@@ -1,0 +1,61 @@
+import os
+from pdf2image import convert_from_path
+import pytesseract
+from PIL import Image
+import cv2
+import numpy as np
+
+# --- Configuration ---
+PDF_FILE = "Zhu_Book1.pdf"   # change to your PDF filename
+OUTPUT_FILE = "output_zhu_book1.txt"
+TESSERACT_PATH = r"C:\Program Files\Tesseract-OCR\tesseract.exe"   # path to your tesseract.exe
+TESSDATA_DIR = r"D:\hon\tesseract\tessdata"          # path to your tessdata folder
+
+# --- Setup ---
+pytesseract.pytesseract.tesseract_cmd = TESSERACT_PATH
+os.environ['TESSDATA_PREFIX'] = TESSDATA_DIR
+
+# Convert PDF to images (600 dpi recommended for better OCR accuracy)
+pages = convert_from_path(PDF_FILE, dpi=600, poppler_path=r"D:\hon\tesseract\poppler-24.08.0\Library\bin")
+
+with open(OUTPUT_FILE, "w", encoding="utf-8") as out:
+    for i, page in enumerate(pages, start=1):
+        if i > 5:
+            break
+        print(f"Processing page {i}...")
+        # Preprocess: convert to grayscale
+        gray = page.convert('L')
+        # Convert to numpy array for OpenCV
+        img = np.array(gray)
+
+        # Multi-stage preprocessing for improved accuracy
+        # Stage 1: Enhanced denoising (stronger filter)
+        denoised = cv2.medianBlur(img, 5)
+        denoised = cv2.bilateralFilter(denoised, 9, 75, 75)
+
+        # Stage 2: Contrast enhancement using CLAHE (Contrast Limited Adaptive Histogram Equalization)
+        clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+        enhanced = clahe.apply(denoised)
+
+        # Stage 3: Adaptive threshold with optimized parameters
+        thresh = cv2.adaptiveThreshold(enhanced, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 15, 4)
+
+        # Stage 4: Morphological operations optimized for vertical text
+        # Vertical kernel for vertical text enhancement
+        vertical_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, 4))
+        dilated = cv2.dilate(thresh, vertical_kernel, iterations=1)
+        # Clean up small noise with closing
+        closing_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
+        cleaned = cv2.morphologyEx(dilated, cv2.MORPH_CLOSE, closing_kernel)
+
+        # Convert back to PIL
+        final_pil = Image.fromarray(cleaned)
+
+        # OCR with Tesseract for traditional Chinese vertical text
+        # Using PSM 5 for vertical text, with enhanced config
+        text = pytesseract.image_to_string(final_pil, lang='chi_tra_vert',
+                                          config='--psm 5 --oem 1 -c tessedit_char_whitelist=')
+        out.write(f"\n--- Page {i} ---\n")
+        out.write(text)
+
+print(f"OCR complete! Text saved to {OUTPUT_FILE}")
